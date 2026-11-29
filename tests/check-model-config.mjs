@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const generatorSource = await fs.readFile(path.join(root, 'scripts/prepare-pages.mjs'));
@@ -43,12 +44,23 @@ async function configuration(directory, expected) {
   const published = await fs.readFile(path.join(directory, 'docs/model-config.js'), 'utf8');
   assert.equal(published, source, 'dist/ e docs/ devem anunciar a mesma disponibilidade.');
   const { MODEL_CONFIG } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  const resources = [];
+  if (expected) {
+    for (const relative of ['my_model/model.json', 'my_model/metadata.json', 'my_model/part-1.bin', 'my_model/part-2.bin']) {
+      const bytes = await fs.readFile(path.join(directory, 'dist', relative));
+      assert.deepEqual(await fs.readFile(path.join(directory, 'docs', relative)), bytes);
+      resources.push({ path: relative, bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') });
+    }
+  }
   assert.deepEqual(MODEL_CONFIG, expected
-    ? { bundledModelAvailable: true, bundledModelName: 'Modelo de publicação', bundledLabels: ['Saudável', 'Manchas'], bundledHealthyClass: 'Saudável', bundledNeutralClasses: [] }
-    : { bundledModelAvailable: false, bundledModelName: '', bundledLabels: [], bundledHealthyClass: '', bundledNeutralClasses: [] });
+    ? { bundledModelAvailable: true, bundledModelName: 'Modelo de publicação', bundledLabels: ['Saudável', 'Manchas'], bundledHealthyClass: 'Saudável', bundledNeutralClasses: [], bundledResources: resources }
+    : { bundledModelAvailable: false, bundledModelName: '', bundledLabels: [], bundledHealthyClass: '', bundledNeutralClasses: [], bundledResources: [] });
   assert.equal(Object.isFrozen(MODEL_CONFIG), true);
   assert.equal(Object.isFrozen(MODEL_CONFIG.bundledLabels), true);
   assert.equal(Object.isFrozen(MODEL_CONFIG.bundledNeutralClasses), true);
+  assert.equal(Object.isFrozen(MODEL_CONFIG.bundledResources), true);
+  for (const resource of MODEL_CONFIG.bundledResources) assert.equal(Object.isFrozen(resource), true);
+  return MODEL_CONFIG;
 }
 
 const topology = () => ({ modelTopology: {}, weightsManifest: [{ paths: ['part-1.bin', 'part-2.bin'], weights: [] }] });
@@ -76,7 +88,7 @@ try {
   await fs.writeFile(path.join(transition, 'dist/my_model/photo.jpg'), 'training fixture, never public');
   await fs.writeFile(path.join(transition, 'dist/my_model/unreferenced.bin'), 'unused fixture, never public');
   run(transition);
-  await configuration(transition, true);
+  const originalConfiguration = await configuration(transition, true);
   assert.deepEqual(await fs.readFile(path.join(transition, 'docs/my_model/part-2.bin')), Buffer.from([2, 3]));
   for (const privateFile of ['training-images', 'photo.jpg', 'unreferenced.bin']) {
     await assert.rejects(fs.stat(path.join(transition, 'docs/my_model', privateFile)), { code: 'ENOENT' });
@@ -84,6 +96,16 @@ try {
   const publicMarker = JSON.parse(await fs.readFile(path.join(transition, 'docs/.generated-by-ecoplant'), 'utf8'));
   assert.deepEqual(publicMarker.files.filter(name => name.startsWith('my_model/')), ['my_model/ecoplant-config.json', 'my_model/metadata.json', 'my_model/model.json', 'my_model/part-1.bin', 'my_model/part-2.bin']);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(transition, 'docs/my_model/ecoplant-config.json'), 'utf8')), {healthyClass:'Saudável',neutralClasses:[]});
+  // Equal-length weight changes must create a different verified resource
+  // identity; a stale cached shard cannot satisfy the new model manifest.
+  await fs.writeFile(path.join(transition, 'dist/my_model/part-2.bin'), Buffer.from([2, 4]));
+  run(transition);
+  const revisedConfiguration = await configuration(transition, true);
+  const originalWeight = originalConfiguration.bundledResources.find(item => item.path === 'my_model/part-2.bin');
+  const revisedWeight = revisedConfiguration.bundledResources.find(item => item.path === 'my_model/part-2.bin');
+  assert.equal(originalWeight.bytes, revisedWeight.bytes);
+  assert.notEqual(originalWeight.sha256, revisedWeight.sha256);
+  assert.deepEqual(originalConfiguration.bundledResources.slice(0, 3), revisedConfiguration.bundledResources.slice(0, 3));
   for (const name of ['model.json', 'metadata.json', 'part-1.bin', 'part-2.bin']) await fs.unlink(path.join(transition, 'dist/my_model', name));
   run(transition);
   await configuration(transition, false);

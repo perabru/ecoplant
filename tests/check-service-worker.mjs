@@ -6,9 +6,11 @@ import vm from 'node:vm';
 // They do not assert that a third-party CDN or a browser is currently online.
 const source = fs.readFileSync(new URL('../dist/sw.js', import.meta.url), 'utf8');
 const base = 'https://perabru.github.io/ecoplant/';
-const shellName = 'ecoplant-shell-v17-stable-camera-session';
-const sdkName = 'ecoplant-sdk-v17-stable-camera-session';
+const shellName = 'ecoplant-shell-v18-integrated-tm';
+const sdkName = 'ecoplant-sdk-v18-integrated-tm';
 const aiName = 'ecoplant-ai-verified-v1';
+const tmName = 'ecoplant-tm-verified-v1';
+const localRuntimes = [base + 'vendor/tf-4.22.0.min.js', base + 'vendor/teachablemachine-image-0.8.5.min.js'];
 let passed = 0;
 
 function fixture({ network, failOpen = false, failWrite = false } = {}) {
@@ -57,7 +59,12 @@ function fixture({ network, failOpen = false, failWrite = false } = {}) {
     handlers.get('activate')({ waitUntil(value) { promise = value; } });
     return promise;
   };
-  return { request, activate, store, stores, deleted, requests, get claimed() { return claimed; } };
+  const install = () => {
+    let promise;
+    handlers.get('install')({ waitUntil(value) { promise = value; } });
+    return promise;
+  };
+  return { request, install, activate, store, stores, deleted, requests, get claimed() { return claimed; } };
 }
 
 async function test(name, body) {
@@ -94,10 +101,42 @@ await test('HTTP 4xx is not replaced by stale success and a missing 5xx cache pr
 await test('optional cache failures cannot hide a successful app or SDK fetch', async () => {
   for (const options of [{ failOpen: true }, { failWrite: true }]) {
     const app = fixture(options);
-    for (const url of [base + 'app.js', 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort.min.js']) {
+    for (const url of [base + 'app.js', ...localRuntimes, 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort.min.js']) {
       const response = await app.request(url);
       assert.equal(response.status, 200); assert.equal(await response.text(), 'public code');
     }
+  }
+});
+
+await test('installation prepares local TF/TM runtimes and offline requests reuse the saved shell', async () => {
+  let online = true;
+  const app = fixture({ network: request => {
+    if (!online) throw new TypeError('Offline');
+    const url = typeof request === 'string' ? request : request.url;
+    return new Response(localRuntimes.includes(url) ? 'local trained-model runtime' : 'public shell');
+  } });
+  await app.install();
+  for (const url of localRuntimes) {
+    assert.ok(app.requests.includes(url), 'The runtime must be prepared during installation.');
+    assert.ok(app.store(shellName).has(url), 'The runtime must be stored in the local shell.');
+  }
+  assert.equal(app.requests.some(url => url.includes('cdn.jsdelivr.net/npm/@tensorflow') || url.includes('cdn.jsdelivr.net/npm/@teachablemachine')), false);
+  online = false;
+  for (const url of localRuntimes) {
+    const response = await app.request(url);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'local trained-model runtime');
+  }
+});
+
+await test('local runtime 503 responses fall back to cached bytes without hiding missing files', async () => {
+  for (const url of localRuntimes) {
+    const unavailable = fixture({ network: () => new Response('temporarily unavailable', { status: 503 }) });
+    unavailable.store(shellName).set(url, new Response('saved local runtime'));
+    assert.equal(await (await unavailable.request(url)).text(), 'saved local runtime');
+    const missing = fixture({ network: () => new Response('missing runtime', { status: 404 }) });
+    missing.store(shellName).set(url, new Response('old runtime'));
+    assert.equal((await missing.request(url)).status, 404);
   }
 });
 
@@ -123,6 +162,9 @@ await test('private data, model binaries and unrelated runtime versions are not 
   const ignored = [
     base + 'photos/student-leaf.jpg',
     base + 'api/results',
+    base + 'my_model/model.json',
+    base + 'my_model/metadata.json',
+    base + 'my_model/weights.bin',
     'https://example.firebaseio.com/users/student.json',
     'https://example.firebaseapp.com/__/auth/handler',
     'https://huggingface.co/rodynaemad/plant-disease-dinov2-small/resolve/main/onnx/model_with_features_quantized.onnx',
@@ -138,12 +180,14 @@ await test('private data, model binaries and unrelated runtime versions are not 
 
 await test('activation preserves verified model bytes and current caches across app updates', async () => {
   const app = fixture();
-  const keep = [shellName, sdkName, aiName, 'unrelated-cache'];
+  const keep = [shellName, sdkName, aiName, tmName, 'unrelated-cache'];
   for (const name of [...keep, 'ecoplant-shell-v11-ecoplant-leaf-health', 'ecoplant-sdk-v11-ecoplant-leaf-health']) app.store(name);
   app.store(aiName).set('public-model', new Response('verified bytes'));
+  app.store(tmName).set('bundled-model', new Response('verified project weights'));
   await app.activate();
   assert.deepEqual([...app.stores.keys()].sort(), keep.sort());
   assert.equal(await app.store(aiName).get('public-model').clone().text(), 'verified bytes');
+  assert.equal(await app.store(tmName).get('bundled-model').clone().text(), 'verified project weights');
   assert.equal(app.claimed, 1);
 });
 

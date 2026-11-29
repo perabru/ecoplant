@@ -5,8 +5,11 @@
  */
 import { MODEL_CONFIG } from './model-config.js';
 
-const TF_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
-const TM_URL = 'https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js';
+const TF_URL = new URL('./vendor/tf-4.22.0.min.js', import.meta.url).href;
+const TM_URL = new URL('./vendor/teachablemachine-image-0.8.5.min.js', import.meta.url).href;
+// Only the built-in public model is persisted; user imports and hosted models
+// remain in memory. Every cache read is verified against this app's manifest.
+const BUNDLED_CACHE_NAME = 'ecoplant-tm-verified-v1';
 const LOAD_TIMEOUT = 45000;
 const MAX_RESOURCE_ATTEMPTS = 3;
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
@@ -193,8 +196,109 @@ function waitForRetry(delay, signal) {
   });
 }
 
+function bundledResource(url) {
+  const resources = MODEL_CONFIG.bundledResources;
+  if (!Array.isArray(resources) || resources.length < 3 || resources.length > 34
+      || resources.some(item => !item || typeof item.path !== 'string'
+        || !/^my_model\/(?:model\.json|metadata\.json|[A-Za-z0-9_.-]+\.bin)$/.test(item.path)
+        || !Number.isSafeInteger(item.bytes) || item.bytes <= 0
+        || item.bytes > (item.path.endsWith('.json') ? MAX_JSON_BYTES : MAX_WEIGHT_BYTES)
+        || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256))
+      || new Set(resources.map(item => item.path)).size !== resources.length) {
+    throw failure('invalid-model', 'A configuração do modelo EcoPlant está incompleta. Atualize o aplicativo e tente novamente.');
+  }
+  const resource = resources.find(item => new URL('./' + item.path, import.meta.url).href === url);
+  if (!resource) throw failure('invalid-model', 'Este arquivo não pertence ao modelo EcoPlant desta versão. Atualize o aplicativo.');
+  const key = new URL(url);
+  key.searchParams.set('ecoplant-sha256', resource.sha256);
+  return { ...resource, key: key.href };
+}
+
+async function verifiedBundledBytes(response, resource, signal) {
+  if (Number(response.headers?.get('Content-Length')) > resource.bytes) {
+    throw failure('model-integrity', 'O arquivo do modelo EcoPlant tem tamanho inesperado. Atualize o aplicativo e tente novamente.');
+  }
+  let bytes;
+  if (response.body?.getReader) {
+    const reader = response.body.getReader(), chunks = [];
+    let length = 0;
+    const onAbort = () => { Promise.resolve(reader.cancel()).catch(() => {}); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      while (true) {
+        const { done, value } = await abortable(reader.read(), signal);
+        if (done) break;
+        length += value.byteLength;
+        if (length > resource.bytes) {
+          await reader.cancel();
+          throw failure('model-integrity', 'O arquivo do modelo EcoPlant excede o tamanho esperado. Atualize o aplicativo.');
+        }
+        chunks.push(value);
+      }
+    } finally { signal.removeEventListener('abort', onAbort); reader.releaseLock(); }
+    bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  } else bytes = new Uint8Array(await abortable(response.arrayBuffer(), signal));
+  if (bytes.byteLength !== resource.bytes) throw failure('model-integrity', 'O download do modelo EcoPlant ficou incompleto. Confira a conexão e tente novamente.');
+  if (!globalThis.crypto?.subtle?.digest) throw failure('browser-required', 'Abra o EcoPlant por HTTPS em um navegador atualizado para verificar o modelo.');
+  const digest = await abortable(globalThis.crypto.subtle.digest('SHA-256', bytes), signal);
+  const hash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+  if (hash !== resource.sha256) throw failure('model-integrity', 'Os arquivos do modelo EcoPlant não correspondem a esta versão. Atualize o aplicativo e tente novamente.');
+  return bytes;
+}
+
+async function cachedBundledBytes(resource, signal) {
+  if (!globalThis.caches?.open) return null;
+  try {
+    const cache = await abortable(globalThis.caches.open(BUNDLED_CACHE_NAME), signal);
+    const response = await abortable(cache.match(resource.key), signal);
+    if (!response) return null;
+    try { return await verifiedBundledBytes(response, resource, signal); }
+    catch (error) {
+      if (signal.aborted) throw signal.reason || cancellation();
+      try { await abortable(cache.delete(resource.key), signal); } catch { /* Network can replace damaged cache entries. */ }
+      return null;
+    }
+  } catch (error) {
+    if (signal.aborted) throw signal.reason || cancellation();
+    return null; // Blocked storage must not prevent an online analysis.
+  }
+}
+
+async function rememberBundledBytes(resource, bytes, signal) {
+  if (!globalThis.caches?.open) return;
+  try {
+    const response = new Response(bytes, { headers: {
+      'Content-Type': resource.path.endsWith('.json') ? 'application/json' : 'application/octet-stream',
+      'Content-Length': String(bytes.byteLength)
+    } });
+    const cache = await abortable(globalThis.caches.open(BUNDLED_CACHE_NAME), signal);
+    await abortable(cache.put(resource.key, response), signal);
+  } catch (error) {
+    if (signal.aborted) throw signal.reason || cancellation();
+    // Private browsing and quota limits affect offline reuse, not inference.
+  }
+}
+
+function bundledValue(bytes, kind, label) {
+  if (kind !== 'json') return bytes.buffer;
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch (cause) { throw failure('invalid-model', `O arquivo ${label} não contém JSON válido. Atualize o aplicativo.`, cause); }
+}
+
 /** One bounded retry policy for metadata, topology and every weights shard. */
 async function fetchModelResource(url, signal, label, source, kind, announce) {
+  const resource = source === 'bundled' ? bundledResource(url) : null;
+  if (resource) {
+    const cached = await cachedBundledBytes(resource, signal);
+    if (signal.aborted) throw signal.reason || cancellation();
+    if (cached) {
+      report(announce, 'Usando o modelo EcoPlant salvo neste aparelho…', 'cache');
+      return bundledValue(cached, kind, label);
+    }
+    if (globalThis.navigator?.onLine === false) throw failure('model-offline', 'Conecte-se à internet uma vez para preparar o modelo EcoPlant neste aparelho.');
+  }
   let target = url;
   const storageURL = officialStorageURL(url, source);
   for (let attempt = 0; attempt < MAX_RESOURCE_ATTEMPTS; attempt += 1) {
@@ -215,6 +319,12 @@ async function fetchModelResource(url, signal, label, source, kind, announce) {
         // Never change endpoint to work around denied access, a missing file or 429.
         useStorage = response.status >= 500 && response.status <= 599;
       } else {
+        if (resource) {
+          const bytes = await verifiedBundledBytes(response, resource, signal);
+          const value = bundledValue(bytes, kind, label);
+          await rememberBundledBytes(resource, bytes, signal);
+          return value;
+        }
         const limit = kind === 'json' ? MAX_JSON_BYTES : MAX_WEIGHT_BYTES;
         if (Number(response.headers.get('Content-Length')) > limit) throw failure('invalid-model', `O arquivo ${label} excede o tamanho permitido para este modelo.`);
         if (kind === 'json') {

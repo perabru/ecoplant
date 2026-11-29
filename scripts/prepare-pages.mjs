@@ -3,6 +3,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'dist');
@@ -53,7 +54,7 @@ function bundledModelConfiguration(files) {
   const modelPath = 'my_model/model.json';
   const metadataPath = 'my_model/metadata.json';
   const policyPath = 'my_model/ecoplant-config.json';
-  const empty = { bundledModelAvailable: false, bundledModelName: '', bundledLabels: [], bundledHealthyClass: '', bundledNeutralClasses: [] };
+  const empty = { bundledModelAvailable: false, bundledModelName: '', bundledLabels: [], bundledHealthyClass: '', bundledNeutralClasses: [], bundledResources: [] };
   if (!files.has(modelPath) && !files.has(metadataPath)) return { configuration: empty, inferenceFiles: new Set() };
   for (const relative of [modelPath, metadataPath]) {
     if (!files.has(relative)) throw new Error(`Modelo empacotado incompleto: falta dist/${relative}. Adicione a exportação completa ou remova os arquivos do modelo.`);
@@ -102,10 +103,18 @@ function bundledModelConfiguration(files) {
       || new Set(policy.neutralClasses).size !== policy.neutralClasses.length || policy.neutralClasses.includes(policy.healthyClass)) {
     throw new Error('Modelo empacotado inválido: healthyClass e neutralClasses precisam corresponder a classes distintas de metadata.labels, sem sobreposição.');
   }
+  // Hash the same byte snapshot that is published below. The class policy is
+  // carried in this configuration; only topology, metadata and model weights
+  // belong to the verified inference resource set.
+  const bundledResources = [...inferenceFiles].map(relative => ({
+    path: relative,
+    bytes: files.get(relative).byteLength,
+    sha256: createHash('sha256').update(files.get(relative)).digest('hex')
+  }));
   inferenceFiles.add(policyPath);
   return {
     configuration: { bundledModelAvailable: true, bundledModelName: typeof metadata.modelName === 'string' ? metadata.modelName.slice(0, 400) : 'Modelo EcoPlant',
-      bundledLabels: [...metadata.labels], bundledHealthyClass: policy.healthyClass, bundledNeutralClasses: [...policy.neutralClasses] },
+      bundledLabels: [...metadata.labels], bundledHealthyClass: policy.healthyClass, bundledNeutralClasses: [...policy.neutralClasses], bundledResources },
     inferenceFiles
   };
 }
@@ -152,7 +161,7 @@ async function main() {
   const { configuration, inferenceFiles } = bundledModelConfiguration(files);
   for (const relative of files.keys()) if (relative.startsWith('my_model/') && !inferenceFiles.has(relative)) files.delete(relative);
   const modelAvailable = configuration.bundledModelAvailable;
-  const modelConfig = Buffer.from(`${modelConfigHeader}const configuration = ${JSON.stringify(configuration)};\nObject.freeze(configuration.bundledLabels);\nObject.freeze(configuration.bundledNeutralClasses);\nexport const MODEL_CONFIG = Object.freeze(configuration);\n`);
+  const modelConfig = Buffer.from(`${modelConfigHeader}const configuration = ${JSON.stringify(configuration)};\nObject.freeze(configuration.bundledLabels);\nObject.freeze(configuration.bundledNeutralClasses);\nconfiguration.bundledResources.forEach(Object.freeze);\nObject.freeze(configuration.bundledResources);\nexport const MODEL_CONFIG = Object.freeze(configuration);\n`);
   const sourceConfigPath = path.join(source, modelConfigName);
   const sourceConfigStat = await statIfPresent(sourceConfigPath);
   if (sourceConfigStat && (!sourceConfigStat.isFile() || sourceConfigStat.isSymbolicLink()

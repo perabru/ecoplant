@@ -103,7 +103,7 @@ for (const storageFailure of ['read', 'write', 'both']) {
       getItem() { if (storageFailure !== 'write') throw new Error('Storage blocked'); return null; },
       setItem() { if (storageFailure !== 'read') throw new Error('Quota exceeded'); }
     },
-    uuid: () => String(++serial), unsubscribeData() {}, rememberAccessMode() {},
+    uuid: () => String(++serial), unsubscribeData() {}, rememberAccessMode() {}, stopBundledPreparation() {},
     modelLoadController: null, scanLoadController: null, clearImportedPlantModel() {}, lastRenderedRoute: '',
     blankData: () => ({ profile: {}, plants: [], analyses: [] }), getCachedData: async () => null,
     restoreDraft() {}, go(hash) { c.location.hash = hash; }, render() {}, finishSplash() {}

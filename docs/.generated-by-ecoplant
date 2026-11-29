@@ -43,6 +43,11 @@
     "sw.js",
     "theme.css",
     "theme.js",
-    "triage.js"
+    "triage.js",
+    "vendor/README.txt",
+    "vendor/teachablemachine-LICENSE.txt",
+    "vendor/teachablemachine-image-0.8.5.min.js",
+    "vendor/tensorflow-LICENSE.txt",
+    "vendor/tf-4.22.0.min.js"
   ]
 }

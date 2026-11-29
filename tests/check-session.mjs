@@ -15,7 +15,7 @@ function context(){
   render(){c.renders++;},renders:0,toast(message){c.messages.push(message);},messages:[],go(route){c.navigation=route;},currentRoute:()=>c.route,routePath:()=>c.route.split('?')[0],routeParams:()=>new URLSearchParams(),
   errorMessage:e=>e.message,scanFailure:message=>new Error(message),blankData:()=>({profile:{},plants:[],analyses:[]}),persistLocal:async()=>{},
   document:{addEventListener:(event,handler)=>{events[event]=handler;},querySelector:()=>null},window:{addEventListener:(event,handler)=>{events[event]=handler;},scrollTo(){}},
-  $:selector=>selector==='#dialog'?{open:false}:null,stopCamera(){},unsubscribeData(){},rememberAccessMode(){},clearImportedPlantModel(){},restoreDraft(){},finishSplash(){},
+  $:selector=>selector==='#dialog'?{open:false}:null,stopCamera(){},stopBundledPreparation(){},unsubscribeData(){},rememberAccessMode(){},clearImportedPlantModel(){},restoreDraft(){},finishSplash(){},
   modelLoadController:null,scanLoadController:null,lastRenderedRoute:'',authResolved:false,pendingForms:new Set(),
   showLoading:()=>1,hideLoading(){},updateLoading(){},loaderHTML:()=>'',syncScanForm(){},findPlant:()=>null,uuid:()=> 'new-plant',FormData:class{constructor(form){this.form=form;}get(key){return this.form.values[key]??null;}},console
  };

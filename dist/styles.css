@@ -33,3 +33,23 @@ dialog{background:var(--card);border:1px solid var(--line);border-radius:19px;co
 :where(button,a,input,select,textarea,summary):focus-visible{outline:3px solid var(--green);outline-offset:3px}
 .scan-layout>section,.form-layout>section{min-width:0}
 @media(max-width:760px){.content{padding-inline:16px}.status-pill{font-size:12px}.photo-controls{flex-wrap:wrap}.photo-controls>.btn{flex:1;min-width:130px}.mobile-nav a{font-size:12px}.plant-card h3,.record-info h3{font-size:16px}.plant-meta,.record-info p{font-size:12px}.field input,.field select,.field textarea,.search input{font-size:16px}}
+/* Direct home actions and compact garden summary. */
+.home-actions{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:18px}.home-actions .btn{min-width:180px}.home-counts{display:flex;flex-wrap:wrap;gap:10px 24px;padding-bottom:24px;border-bottom:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1.6}.home-counts strong{color:var(--ink);font-size:18px;font-weight:600}.home-section{margin-top:28px}.home-section .section-head h2{font-family:inherit;font-size:21px;font-weight:600;letter-spacing:-.02em}.home-empty p{font-size:16px;line-height:1.7;color:var(--muted);max-width:650px}@media(max-width:480px){.home-actions .btn{flex:1 1 100%;min-width:0}.home-section .plant-grid{grid-template-columns:1fr}.home-section .plant-photo,.home-section .plant-placeholder{height:190px}.home-section .section-head{align-items:baseline;flex-wrap:wrap}}
+/* A quiet surface and a short photo-to-result flow. Theme overrides stay in theme.css. */
+:root{--paper:#f6f8f6;--card:#ffffff;--line:#e1e7e2;--shadow:0 6px 24px #173e3205}
+.scan-simple{align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.scan-simple .scan-photo{background:var(--card);border-color:var(--line);aspect-ratio:1.15;max-height:430px}
+.scan-simple .scan-placeholder p{font-size:14px;line-height:1.6}
+.scan-simple .scan-placeholder>.icon{color:var(--green)}
+.scan-simple .scan-panel{padding:28px}
+.scan-simple .scan-panel-title{font:600 21px/1.4 'DM Sans',system-ui,sans-serif;letter-spacing:-.02em;margin-bottom:20px}
+.scan-simple .integrated-model{border:1px solid var(--line);background:var(--paper);margin:0 0 20px;padding:16px;border-radius:12px}
+.integrated-model strong{font-size:15px;color:var(--ink)}
+.integrated-model p{font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px}
+.integrated-model .link{margin-top:8px}
+.scan-simple .scan-result-note{font-size:13px;margin:14px 0 0;line-height:1.6}
+.scan-simple .scan-options{border-top:1px solid var(--line);margin:22px 0 0;padding-top:10px}
+.scan-simple .scan-options>summary{min-height:44px;line-height:28px;font-size:14px}
+.scan-simple .scan-options[open]>summary{margin-bottom:16px}
+.scan-simple .photo-controls{margin-bottom:10px}
+@media(max-width:760px){.scan-simple{grid-template-columns:1fr;gap:22px}.scan-simple .scan-photo{max-height:210px;aspect-ratio:1.6}.scan-simple .scan-panel{padding:20px}.scan-simple .privacy-note{font-size:13px}.scan-simple .scan-panel-title{font-size:20px}.scan-simple #scan-submit{min-height:50px}}

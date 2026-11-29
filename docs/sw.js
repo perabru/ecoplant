@@ -1,15 +1,17 @@
 /* Public app shell and pinned SDKs only. User records stay in the UID-scoped DB. */
-const VERSION = 'v17-stable-camera-session';
+const VERSION = 'v18-integrated-tm';
 const PREFIX = 'ecoplant-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 const SDK_CACHE = `${PREFIX}sdk-${VERSION}`;
-// plant-ai.js alone writes and validates this public model cache. Keep it when
-// updating the app so the next analysis does not download the model again.
+// The model loaders alone write and validate these public model caches. Keep
+// them across shell updates so verified weights remain available offline.
 const VERIFIED_AI_CACHE = 'ecoplant-ai-verified-v1';
+const VERIFIED_TM_CACHE = 'ecoplant-tm-verified-v1';
 const BASE = new URL('./', self.location.href);
 const SHELL_FILES = [
   './', './index.html', './styles.css', './app.js', './firebase.js',
   './local-db.js', './pwa.js', './triage.js', './model-config.js', './classifier.js', './plant-ai.js', './plant-health.js', './image-framing.js', './report.js', './theme.js', './theme.css', './experience.js', './experience.css', './manifest.webmanifest',
+  './vendor/tf-4.22.0.min.js', './vendor/teachablemachine-image-0.8.5.min.js',
   './assets/ecoplant-icon-192.png', './assets/ecoplant-icon-512.png', './assets/ecoplant-maskable-512.png',
   './assets/ecoplant-apple-touch-180.png', './assets/favicon-32.png', './assets/favicon-64.png', './assets/favicon.ico', './assets/ecoplant-logo.png', './assets/garden.svg'
 ];
@@ -58,7 +60,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     try {
       const keys = await caches.keys();
-      await Promise.allSettled(keys.filter(key => key.startsWith(PREFIX) && ![SHELL_CACHE, SDK_CACHE, VERIFIED_AI_CACHE].includes(key)).map(key => caches.delete(key)));
+      await Promise.allSettled(keys.filter(key => key.startsWith(PREFIX) && ![SHELL_CACHE, SDK_CACHE, VERIFIED_AI_CACHE, VERIFIED_TM_CACHE].includes(key)).map(key => caches.delete(key)));
     } catch { /* The app remains usable when persistent storage is unavailable. */ }
     await self.clients.claim();
   })());
@@ -115,8 +117,9 @@ self.addEventListener('fetch', event => {
     event.respondWith(sdkCacheFirst(request));
     return;
   }
-  // Demand-cache only the pinned public image runtimes. Do not intercept model
-  // URLs here: plant-ai.js must verify each binary before saving or using it.
+  // Keep support for older tabs' pinned CDN runtimes. The integrated TF/TM
+  // scripts are in the local shell above. Model URLs remain the responsibility
+  // of plant-ai.js/classifier.js, which verify bytes before saving or using them.
   if (url.origin === 'https://cdn.jsdelivr.net' && !url.search && (
     PINNED_IMAGE_SDKS.has(url.href) ||
     /^\/npm\/onnxruntime-web@1\.30\.0\/dist\/[a-zA-Z0-9._-]+\.(?:js|mjs|wasm)$/.test(url.pathname)

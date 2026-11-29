@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 
 // Contract/lifecycle tests with explicit TM and network mocks. No trained weights
 // are executed here; model accuracy requires the real EcoPlant export.
@@ -47,13 +48,33 @@ function exportedFiles({ meta = metadata, graph = topology, weightName = 'weight
 function responseFor(url, options = {}) {
   const status = options.status ?? 200;
   const value = options.json ?? (url.endsWith('/metadata.json') ? metadata : topology);
-  const bytes = Uint8Array.from(options.bytes ?? [1, 2, 3, 4]);
-  const headers = { 'content-length': '100', ...(options.headers || {}) };
+  const bytes = options.bytes ? Uint8Array.from(options.bytes)
+    : url.endsWith('.json') ? new TextEncoder().encode(options.text ?? JSON.stringify(value)) : Uint8Array.from([1, 2, 3, 4]);
+  const headers = { 'content-length': String(bytes.byteLength), ...(options.headers || {}) };
   return {
     ok: status >= 200 && status < 300, status, url: options.url ?? url,
     headers: { get: name => headers[name.toLowerCase()] ?? null },
     text: async () => options.text ?? JSON.stringify(value),
     arrayBuffer: async () => bytes.buffer
+  };
+}
+
+function resourcesFor(meta = metadata, graph = topology, weights = [1, 2, 3, 4]) {
+  return [['model.json', Buffer.from(JSON.stringify(graph))], ['metadata.json', Buffer.from(JSON.stringify(meta))], ['weights.bin', Buffer.from(weights)]]
+    .map(([name, bytes]) => ({ path: 'my_model/' + name, bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') }));
+}
+
+function memoryCache() {
+  const entries = new Map(), opened = [], writes = [], deleted = [];
+  return { entries, opened, writes, deleted,
+    async open(name) {
+      opened.push(name);
+      return {
+        async match(key) { return entries.get(key)?.clone(); },
+        async put(key, value) { writes.push(key); entries.set(key, value.clone()); },
+        async delete(key) { deleted.push(key); return entries.delete(key); }
+      };
+    }
   };
 }
 
@@ -101,9 +122,12 @@ async function fresh(options = {}) {
       json: url.endsWith('/metadata.json') ? (options.metadata || metadata) : (options.topology || topology)
     });
   };
+  globalThis.caches = options.cache;
   // Inject configuration into an isolated in-memory module, never production files.
+  const configuration = {bundledModelAvailable: options.bundledAvailable ?? true,
+    bundledResources: options.resources ?? resourcesFor(options.metadata || metadata, options.topology || topology)};
   const fixtureSource = productionSource
-    .replace("import { MODEL_CONFIG } from './model-config.js';", `const MODEL_CONFIG = Object.freeze({bundledModelAvailable:${options.bundledAvailable ?? true}});`)
+    .replace("import { MODEL_CONFIG } from './model-config.js';", `const MODEL_CONFIG = Object.freeze(${JSON.stringify(configuration)});`)
     .replaceAll('import.meta.url', JSON.stringify(moduleURL.href));
   assert(!fixtureSource.includes("from './model-config.js'"));
   const api = await import('data:text/javascript;base64,' + Buffer.from(`// isolated fixture ${++instance}\n${fixtureSource}`).toString('base64'));
@@ -151,6 +175,62 @@ await check('Bundled loading uses the existing photo pipeline and copies metadat
   assert.deepEqual(result.modelLabels, labels);
   assert.equal(calls.load.length, 1);
   assert(!('source' in result), 'Firebase result schema must not acquire an unapproved property');
+});
+
+await check('Verified bundled model survives a new tab/module without any network requests', async () => {
+  const cache = memoryCache();
+  const online = await fresh({ cache });
+  await online.api.loadPlantModel(online.api.BUNDLED_MODEL_URL);
+  assert.equal(cache.entries.size, 3);
+  assert(cache.opened.every(name => name === 'ecoplant-tm-verified-v1'));
+  assert(cache.writes.every(key => key.startsWith(bundledURL) && /\?ecoplant-sha256=[a-f0-9]{64}$/.test(key)));
+  const offline = await fresh({ cache, fetch: async () => { throw new Error('Network must not be used with the verified bundle present'); } });
+  const result = await offline.api.classifyPlant(canvas, offline.api.BUNDLED_MODEL_URL);
+  assert.equal(result.topClass, labels[0]);assert.equal(offline.calls.fetch.length, 0);assert.equal(offline.calls.load.length, 1);
+});
+
+await check('Corrupted cached weights are rejected and replaced before inference', async () => {
+  const cache = memoryCache();
+  const initial = await fresh({ cache });await initial.api.loadPlantModel(initial.api.BUNDLED_MODEL_URL);
+  const key = [...cache.entries.keys()].find(key => key.includes('/weights.bin?'));
+  cache.entries.set(key, new Response(new Uint8Array([9, 9, 9, 9])));
+  const repaired = await fresh({ cache });await repaired.api.loadPlantModel(repaired.api.BUNDLED_MODEL_URL);
+  assert.deepEqual(repaired.calls.fetch.map(call => call.url), [bundledURL + 'weights.bin']);
+  assert.deepEqual(cache.deleted, [key]);
+  assert.deepEqual([...new Uint8Array(repaired.calls.load[0].artifacts.weightData)], [1, 2, 3, 4]);
+});
+
+await check('A new bundle manifest cannot reuse old weights with the same filename', async () => {
+  const cache = memoryCache();
+  const initial = await fresh({ cache });await initial.api.loadPlantModel(initial.api.BUNDLED_MODEL_URL);
+  const weights = [5, 6, 7, 8];
+  const updated = await fresh({ cache, resources: resourcesFor(metadata, topology, weights),
+    fetch: async url => responseFor(url, { bytes: url.endsWith('/weights.bin') ? weights : undefined }) });
+  await updated.api.loadPlantModel(updated.api.BUNDLED_MODEL_URL);
+  assert.deepEqual(updated.calls.fetch.map(call => call.url), [bundledURL + 'weights.bin']);
+  assert.deepEqual([...new Uint8Array(updated.calls.load[0].artifacts.weightData)], weights);
+});
+
+await check('Incorrect downloaded bundle bytes never reach the runtime or the verified cache', async () => {
+  const cache = memoryCache();
+  const broken = await fresh({ cache, fetch: async url => responseFor(url, { bytes: url.endsWith('/weights.bin') ? [9, 9, 9, 9] : undefined }) });
+  await assert.rejects(broken.api.loadPlantModel(broken.api.BUNDLED_MODEL_URL), { code: 'classifier/model-integrity' });
+  assert.equal(broken.calls.load.length, 0);
+  assert(!cache.writes.some(key => key.includes('/weights.bin?')));
+});
+
+await check('Blocked cache storage does not prevent loading the real model online', async () => {
+  const { api, calls } = await fresh({ cache: {open: async () => { throw new Error('Storage blocked'); }} });
+  assert.equal((await api.classifyPlant(canvas, api.BUNDLED_MODEL_URL)).topClass, labels[0]);
+  assert.equal(calls.fetch.length, 3);
+});
+
+await check('Hosted and imported user models are never written to persistent bundle storage', async () => {
+  const cache = memoryCache();
+  const { api } = await fresh({ cache });
+  await api.loadPlantModel('https://teachablemachine.withgoogle.com/models/private_fixture/');
+  await api.loadPlantModelFromFiles(exportedFiles());
+  assert.equal(cache.opened.length, 0);assert.equal(cache.entries.size, 0);
 });
 
 await check('Unavailable bundled configuration fails before all network and library work', async () => {

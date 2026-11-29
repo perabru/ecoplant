@@ -11,7 +11,7 @@ const scanSource=source.slice(source.indexOf('async function generateScanReport(
 function guestContext(hash, record=null){
  const values=new Map([['ecoplant-guest-id','local-existing'],['ecoplant-access-mode','local']]);
  const state={user:null,guest:false,profile:{},plants:[],analyses:[]};
- const context={state,guestSessionUID:'',location:{hash},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,String(v))},uuid:()=> 'new-id',unsubscribeData(){},modelLoadController:null,scanLoadController:null,clearImportedPlantModel(){},lastRenderedRoute:'',blankData:()=>({profile:{},plants:[],analyses:[]}),getCachedData:async uid=>({profile:{displayName:'Local'},plants:[{id:'local-plant'}],analyses:[]}),rememberAccessMode:mode=>values.set('ecoplant-access-mode',mode),restoreDraft:()=>{if(record)state.draft=record;},go(hash){context.location.hash=hash;},render(){},finishSplash(){},accessMode:()=>values.get('ecoplant-access-mode'),toast(){},errorMessage:e=>e.message,authResolved:false,console};
+ const context={state,guestSessionUID:'',stopBundledPreparation(){},location:{hash},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,String(v))},uuid:()=> 'new-id',unsubscribeData(){},modelLoadController:null,scanLoadController:null,clearImportedPlantModel(){},lastRenderedRoute:'',blankData:()=>({profile:{},plants:[],analyses:[]}),getCachedData:async uid=>({profile:{displayName:'Local'},plants:[{id:'local-plant'}],analyses:[]}),rememberAccessMode:mode=>values.set('ecoplant-access-mode',mode),restoreDraft:()=>{if(record)state.draft=record;},go(hash){context.location.hash=hash;},render(){},finishSplash(){},accessMode:()=>values.get('ecoplant-access-mode'),toast(){},errorMessage:e=>e.message,authResolved:false,console};
  vm.createContext(context);vm.runInContext(guestSource+'\n'+activateSource,context);return context;
 }
 for(const hash of ['#scan','#scan?plant=local-plant','#plant/local-plant','#history','#profile?model=files']){
@@ -85,7 +85,7 @@ for(const topClass of ['Plantas_Saudaveis','Desconhecidas','Planta de plastico',
 }
 console.log('PASS bundled healthy/neutral policy is independent of profile, retains class/confidence, and respects low confidence');
 
-// Fresh sessions identify both crop and health; an explicit model remains a choice.
+// New photos use the integrated training; explicit methods and report sources remain unchanged.
 for(const preferred of ['ecoplant','teachable-machine','plant-ai','guided','']){
  const c=modelContext({scanMethod:preferred,model:{source:'files',healthyClass:'Saudável'}});
  c.findPlant=()=>({id:'leaf',photo:'data:image/jpeg;base64,AA=='});
@@ -93,10 +93,10 @@ for(const preferred of ['ecoplant','teachable-machine','plant-ai','guided','']){
  vm.runInContext(clickSource,c);
  for(const action of ['analyze-plant-photo','new-plant-analysis']){
   await c.click({target:{closest:()=>({dataset:{action,id:'leaf'}})}});
-  assert.equal(c.state.scanMethod,preferred||'plant-ai');assert.equal(c.route,'#scan?plant=leaf');assert.equal(c.state.scanOriginalPhoto,c.state.scanPhoto);
+  assert.equal(c.state.scanMethod,preferred||'ecoplant');assert.equal(c.route,'#scan?plant=leaf');assert.equal(c.state.scanOriginalPhoto,c.state.scanPhoto);
  }
  c.state.scanMethod='';c.state.model=null;c.state.profile={modelURL:'https://teachablemachine.withgoogle.com/models/own/'};
- assert.equal(c.selectedScanMethod(),'plant-ai','Existing users get the full analysis default without deleting their custom model.');
+ assert.equal(c.selectedScanMethod(),'ecoplant','The bundled model is the new-photo default without deleting the custom model.');
  assert.equal(c.customModelURL(),c.state.profile.modelURL);
  c.MODEL_CONFIG.bundledModelAvailable=false;assert.equal(c.selectedScanMethod(),'plant-ai');
  c.state.profile={};assert.equal(c.selectedScanMethod(),'plant-ai');
@@ -107,11 +107,19 @@ for(const preferred of ['ecoplant','teachable-machine','plant-ai','guided','']){
  const viewSource=source.slice(source.indexOf('function customScanModelNote('),source.indexOf('function syncScanForm('));
  vm.runInContext(viewSource,c);
  let html=c.scanView();
- assert.match(html, /<option value="ecoplant"[^>]*>Treinamento do projeto — 10 classes/);
- assert.doesNotMatch(html, /<option value="ecoplant"[^>]*selected/);
- assert.match(html, /<option value="plant-ai"[^>]*selected>Análise completa — espécie e saúde/);
+ assert.match(html, /<option value="ecoplant"[^>]*selected>Modelo Plantas IoT — integrado/);
+ assert.doesNotMatch(html, /<option value="plant-ai"[^>]*selected/);
+ assert.match(html, /<option value="plant-ai"[^>]*>Análise completa — espécie e saúde/);
  assert.match(html, /<option value="teachable-machine"[^>]*>Meu modelo do Teachable Machine/);
- assert.match(html, /Identificar planta e avaliar saúde/);
+ assert.match(html, /Analisar com o modelo integrado/);
+ assert.match(html, /Tirar foto/);assert.match(html, /Trocar foto/);
+ const savedPhoto=c.state.scanPhoto;c.state.scanPhoto='';assert.match(c.scanView(), /Enviar foto/);c.state.scanPhoto=savedPhoto;
+ assert.match(html, /<details class="[^"]*scan-options[^"]*"[^>]*>/);
+ assert.doesNotMatch(html, /<details class="[^"]*scan-options[^"]*"[^>]*\sopen[\s>]/);
+ c.MODEL_CONFIG.bundledModelAvailable=false;html=c.scanView();
+ assert.match(html, /<option value="plant-ai"[^>]*selected>/);
+ assert.match(html, /<option value="ecoplant"[^>]*disabled[^>]*>/);
+ c.MODEL_CONFIG.bundledModelAvailable=true;
  c.resumeScanRecord({photo:c.state.scanPhoto,result:{method:'teachable-machine',modelURL:'local:ecoplant-model'}});
  html=c.scanView();assert.match(html, /<option value="teachable-machine"[^>]*selected>/);
  assert.match(html, /Para repetir este relatório, selecione novamente os arquivos do modelo original/);
@@ -149,7 +157,7 @@ for(const [url,expectedMethod] of [['local:ecoplant-model','teachable-machine'],
  const c=modelContext();c.draftKey=()=> 'draft';c.sessionStorage={getItem:()=>JSON.stringify({version:1,record:old})};
  const restoreSource=source.slice(source.indexOf('function restoreDraft('),source.indexOf('function scanFailure('));
  vm.runInContext(restoreSource,c);c.restoreDraft('user');
- assert.equal(c.state.draft.result.method,'plant-ai');assert.equal(c.selectedScanMethod(),'plant-ai','A new photo defaults to complete analysis.');
+ assert.equal(c.state.draft.result.method,'plant-ai');assert.equal(c.selectedScanMethod(),'ecoplant','A new photo uses the integrated training without mutating the restored draft.');
  c.resumeScanRecord(c.state.draft);assert.equal(c.selectedScanMethod(),'plant-ai','An explicit retry still uses the old method.');
 }
 console.log('PASS new defaults, explicit choices, old draft preservation and original source on retry without model fallback');
@@ -164,10 +172,10 @@ const completeResult={method:'plant-ai',modelName:'Fixture explícita da anális
 const projectResult={method:'teachable-machine',modelURL:bundledURL,modelLabels:[...bundledLabels],
  topClass:'Ferrugem',confidence:.96,predictions:[{className:'Ferrugem',probability:.96},{className:'Plantas_Saudaveis',probability:.03}]};
 {
- const c=modelContext({model:{source:'files',healthyClass:'Saudável'},profile:{modelURL:'https://teachablemachine.withgoogle.com/models/own/'}});
+ const c=modelContext({scanMethod:'plant-ai',model:{source:'files',healthyClass:'Saudável'},profile:{modelURL:'https://teachablemachine.withgoogle.com/models/own/'}});
  assert.equal(c.selectedScanMethod(),'plant-ai');
  let projectCalls=0,completeCalls=0;
- c.classifyPlant=async()=>{projectCalls++;throw new Error('The complete analysis must not run the project model.');};
+ c.classifyPlant=async()=>{projectCalls++;throw new Error('The explicitly selected full analysis must not run the integrated model.');};
  c.classifyPlantAI=async()=>{completeCalls++;return completeResult;};
  const {result}=await c.generateScanReport(scanData(c.selectedScanMethod()),()=>{},new AbortController().signal);
  assert.equal(result,completeResult);assert.equal(completeCalls,1);assert.equal(projectCalls,0);
@@ -179,43 +187,46 @@ const projectResult={method:'teachable-machine',modelURL:bundledURL,modelLabels:
 }
 {
  const c=modelContext();let projectCalls=0,speciesCalls=0;
+ assert.equal(c.selectedScanMethod(),'ecoplant');
  c.classifyPlant=async()=>{projectCalls++;return projectResult;};
- c.classifyPlantAI=async()=>{speciesCalls++;throw Object.assign(new Error('Transferência temporariamente indisponível.'),{code:'plant-ai/network'});};
- const {result}=await c.generateScanReport(scanData('ecoplant'),()=>{},new AbortController().signal);
- assert.equal(projectCalls,1);assert.equal(speciesCalls,1);
+ c.classifyPlantAI=async()=>{speciesCalls++;throw new Error('The integrated analysis must not download or wait for the second model.');};
+ const {result}=await c.generateScanReport(scanData(c.selectedScanMethod()),()=>{},new AbortController().signal);
+ assert.equal(projectCalls,1);assert.equal(speciesCalls,0);
  assert.equal(result.method,'teachable-machine');assert.equal(result.topClass,projectResult.topClass);
  assert.equal(result.confidence,projectResult.confidence);assert.equal(result.predictions,projectResult.predictions);
  assert.equal(result.title,'Classe identificada pelo modelo');
  assert.equal(result.possibilities[0].name,'Espécie não identificada');
- assert.match(result.possibilities[0].reason,/Transferência temporariamente indisponível/);
+ assert.match(result.possibilities[0].reason,/não foi treinado para identificar espécies/);
  assert.equal(describePlantSpecies(result).status,'inconclusive');
- assert.equal(Object.hasOwn(projectResult,'possibilities'),false,'Optional species must not mutate the measured source result.');
+ assert.equal(Object.hasOwn(projectResult,'possibilities'),false,'Adding the explanation must not mutate the measured source result.');
+ c.classifyPlant=async()=>{throw new Error('Integrated model failure');};
+ await assert.rejects(c.generateScanReport(scanData('ecoplant'),()=>{},new AbortController().signal),/Integrated model failure/);
+ assert.equal(speciesCalls,0,'A failing integrated model must not silently switch to DINO.');
 }
 {
- const c=modelContext();
- c.classifyPlant=async()=>projectResult;c.classifyPlantAI=async()=>completeResult;
- const {result}=await c.generateScanReport(scanData('ecoplant'),()=>{},new AbortController().signal);
- assert.equal(result.method,'teachable-machine');assert.equal(result.topClass,'Ferrugem');
- assert.equal(result.confidence,.96);assert.equal(result.title,'Classe identificada pelo modelo');
- assert.equal(describePlantSpecies(result).name,'Tomateiro');
- assert.notEqual(result.possibilities,completeResult.possibilities);
- assert.equal(result.predictions,projectResult.predictions,'Supplemental species must not overwrite the explicitly chosen training result.');
+ const c=modelContext({model:{source:'files',healthyClass:'Saudável'}});let speciesCalls=0;
+ c.classifyPlant=async()=>({...projectResult,modelURL:'local:ecoplant-model'});
+ c.classifyPlantAI=async()=>{speciesCalls++;return completeResult;};
+ const {result}=await c.generateScanReport(scanData('teachable-machine'),()=>{},new AbortController().signal);
+ assert.equal(result.modelURL,'local:ecoplant-model');assert.equal(result.topClass,'Ferrugem');
+ assert.equal(speciesCalls,0);assert.equal(Object.hasOwn(result,'possibilities'),false);
 }
 {
- const c=modelContext(),controller=new AbortController();
- c.classifyPlant=async()=>projectResult;
- c.classifyPlantAI=async()=>{controller.abort();throw Object.assign(new Error('Cancelled lookup'),{name:'AbortError'});};
+ const c=modelContext(),controller=new AbortController();let speciesCalls=0;
+ c.classifyPlant=async()=>{controller.abort();throw Object.assign(new Error('Cancelled classification'),{name:'AbortError'});};
+ c.classifyPlantAI=async()=>{speciesCalls++;return completeResult;};
  await assert.rejects(c.generateScanReport(scanData('ecoplant'),()=>{},controller.signal),{name:'AbortError'});
+ assert.equal(speciesCalls,0);
 }
 {
  const c=modelContext();c.draftKey=()=> 'draft';
  c.sessionStorage={getItem:()=>JSON.stringify({version:1,record:{id:'old-guided',photo:c.state.scanPhoto,result:{method:'guided'}}})};
  const restoreSource=source.slice(source.indexOf('function restoreDraft('),source.indexOf('function scanFailure('));
  vm.runInContext(restoreSource,c);c.restoreDraft('user');
- assert.equal(c.selectedScanMethod(),'plant-ai','Opening an old observation must not become the new photo default.');
+ assert.equal(c.selectedScanMethod(),'ecoplant','Opening an old observation must not replace the integrated new-photo default.');
  c.resumeScanRecord(c.state.draft);assert.equal(c.selectedScanMethod(),'guided','An explicit retry preserves observation-only mode.');
 }
-console.log('PASS separate species result, retained TM result on optional lookup error, cancellation, and no silent model fallback');
+console.log('PASS integrated-only inference, explicit alternate analysis, no fabricated species, cancellation, and no silent model fallback');
 
 // Run the real loading module against a minimal DOM. No inference is simulated here.
 const nodes=new Map(),events=new Map();let timer=0;const timers=new Map();
