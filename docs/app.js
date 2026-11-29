@@ -301,7 +301,7 @@ function render(){
  $('#app').innerHTML=html;
  for(const saved of savedForms){const form=document.getElementById(saved.id);if(!form)continue;for(const el of form.querySelectorAll('[name]')){const prior=saved.fields.find(f=>f.name===el.name&&(el.type!=='checkbox'||f.value===el.value));if(!prior)continue;if(el.type==='checkbox'||el.type==='radio')el.checked=prior.checked;else if(el.type==='file'){if(prior.files?.length)try{el.files=prior.files;}catch{/* The user can select the files again if the browser restricts this. */}}else if(el.tagName==='SELECT'){if([...el.options].some(option=>option.value===prior.value&&!option.disabled))el.value=prior.value;}else el.value=prior.value;}if(saved.focused)[...form.querySelectorAll('[name]')].find(el=>el.name===saved.focused)?.focus({preventScroll:true});}
  syncModelSource();syncScanForm();
- for(const id of pendingForms){const submit=document.querySelector(`#${id} [type="submit"]`);if(submit){submit.disabled=true;submit.innerHTML=`${loaderHTML({small:true})} Só um instante…`;}}
+ for(const id of pendingForms){const submit=document.querySelector(`#${id} [type="submit"]`);if(submit){submit.dataset.pendingLabel=submit.innerHTML;submit.disabled=true;submit.innerHTML=`${loaderHTML({small:true})} Só um instante…`;}}
  lastRenderedRoute=currentRoute();
  if(path==='scan'&&state.user&&pendingPhotoFraming){pendingPhotoFraming=false;void openPhotoFraming().catch(error=>toast(error.message,true));}
 }
@@ -406,7 +406,7 @@ document.addEventListener('submit',async e=>{
  if(form.id==='model-form'){modelLoadController?.abort();modelLoadController=operationController;}
  let cancelledByUser=false;
  const loadingToken=showLoading(form.id==='scan-form'?'Preparando o relatório da planta…':form.id==='model-form'?'Conectando seu modelo…':form.id==='auth-form'?'Conectando sua conta…':'Salvando seu jardim…',operationController?{onCancel:()=>{cancelledByUser=true;operationController.abort();}}:{});
- const data=new FormData(form),button=form.querySelector('[type="submit"]'),original=button?.innerHTML,err=form.querySelector('.form-error');if(err)err.textContent='';form.querySelector('#model-recovery')?.classList.add('hidden');if(button){button.disabled=true;button.innerHTML=`${loaderHTML({small:true})} Só um instante…`;}
+ const data=new FormData(form),button=form.querySelector('[type="submit"]'),err=form.querySelector('.form-error');if(err)err.textContent='';form.querySelector('#model-recovery')?.classList.add('hidden');if(button){button.dataset.pendingLabel=button.innerHTML;button.disabled=true;button.innerHTML=`${loaderHTML({small:true})} Só um instante…`;}
  try{
   if(form.id==='auth-form'){if(form.dataset.view!=='recover')rememberAccessMode('cloud');const view=form.dataset.view,email=data.get('email'),password=data.get('password'),remember=data.get('remember')==='on';if(view==='register'){if(password!==data.get('confirm'))throw Object.assign(new Error(),{userMessage:'As senhas precisam ser iguais.'});await cloud.register(data.get('name'),email,password,remember);}else if(view==='recover'){await cloud.recover(email);openDialog('Confira sua caixa de entrada',`<p class="dialog-copy">Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha. Confira também o spam.</p><button class="btn block" data-action="close-dialog">Entendi</button>`);}else await cloud.login(email,password,remember);}
   if(form.id==='plant-form'){const old=findPlant(form.dataset.id),record={id:old?.id||uuid(),name:String(data.get('plant-name')).trim(),species:String(data.get('species')||'').trim(),location:String(data.get('location')||'').trim(),notes:String(data.get('notes')||'').trim(),photo:state.plantPhoto??old?.photo??'',createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};if(!record.name)throw Object.assign(new Error(),{userMessage:'Informe o nome da planta.'});await savePlant(record);if(!currentOperation()||currentRoute()!==operationRoute)return;state.plantPhoto=null;go('#plant/'+record.id);toast(state.guest?'Planta salva neste aparelho.':'Planta salva no seu jardim.');}
@@ -443,7 +443,7 @@ document.addEventListener('submit',async e=>{
   }
  }finally{
   if(form.id==='model-form'&&modelLoadController===operationController)modelLoadController=null;if(form.id==='scan-form'&&scanLoadController===operationController)scanLoadController=null;
-  hideLoading(loadingToken);pendingForms.delete(form.id);if(form.id==='auth-form'||currentOperation()){const current=document.querySelector(`#${form.id} [type="submit"]`);if(current){current.disabled=false;current.innerHTML=original;}syncScanForm();}
+  hideLoading(loadingToken);pendingForms.delete(form.id);const current=document.querySelector(`#${form.id} [type="submit"]`);if(current){current.disabled=false;if(current.dataset.pendingLabel!==undefined){current.innerHTML=current.dataset.pendingLabel;delete current.dataset.pendingLabel;}}syncScanForm();
  }
 });
 document.addEventListener('change',async e=>{

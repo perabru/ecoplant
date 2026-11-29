@@ -62,6 +62,25 @@ for(const outcome of ['success','failure']){
 }
 console.log('PASS pending form saves neither write to nor navigate a replacement session');
 
+for(const outcome of ['success','failure']){
+ const c=context(),pending=deferred();c.route='plant/new';c.savePlant=()=>pending.promise;
+ const oldButton={dataset:{},innerHTML:'Salvar planta da conta A',disabled:false};
+ const oldForm=form('plant-form',{'plant-name':'Plant A'});oldForm.querySelector=selector=>selector==='[type="submit"]'?oldButton:null;
+ vm.runInContext(submitSource,c);const call=c.events.submit({target:oldForm,preventDefault(){}});
+ assert.equal(oldButton.disabled,true);
+ switchUser(c);
+ const newButton={dataset:{},innerHTML:'Salvar planta da conta B',disabled:false};
+ c.document.querySelector=selector=>selector==='#plant-form [type="submit"]'?newButton:null;
+ // Render the replacement session's submit using the production pending-state loop.
+ const pendingRender=source.slice(source.indexOf(' for(const id of pendingForms){'),source.indexOf('\n lastRenderedRoute=currentRoute();'));
+ vm.runInContext(pendingRender,c);assert.equal(newButton.disabled,true);
+ if(outcome==='success')pending.resolve({id:'plant-a'});else pending.reject(new Error('Old write failed'));
+ await call;
+ assert.equal(newButton.disabled,false);assert.equal(newButton.innerHTML,'Salvar planta da conta B');
+ assert.equal(newButton.dataset.pendingLabel,undefined);assert.equal(c.messages.length,0);assert.equal(c.navigation,undefined);
+}
+console.log('PASS a replacement account form recovers its own submit label after an older save settles');
+
 function photoEvent(target,name){return {target:{id:'photo-'+name,dataset:{upload:target},files:[{name}],matches:selector=>selector==='[data-upload]'}};}
 {
  const c=context(),first=deferred(),second=deferred();c.route='scan';c.resizeImage=file=>file.name==='first'?first.promise:second.promise;vm.runInContext(changeSource,c);
