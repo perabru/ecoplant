@@ -282,6 +282,63 @@ await check('Cancellation interrupts Retry-After waits without sending another r
   assert.equal(calls.load.length, 0);
 });
 
+await check('Cancelling one caller preserves a shared model transfer for other callers', async () => {
+  const started = deferred(), completed = deferred();
+  const { api, calls } = await fresh({ fetch: async url => {
+    if (url.endsWith('/weights.bin')) { started.resolve(); await completed.promise; }
+    return responseFor(url);
+  } });
+  const controller = new AbortController();
+  const first = api.loadPlantModel(api.BUNDLED_MODEL_URL, undefined, { signal: controller.signal });
+  const cancelled = assert.rejects(first, { code: 'classifier/cancelled' });
+  await started.promise;
+  const second = api.classifyPlant(canvas, api.BUNDLED_MODEL_URL);
+  controller.abort(); await cancelled;
+  assert(calls.fetch.every(call => !call.options.signal.aborted));
+  completed.resolve();
+  assert.equal((await second).topClass, labels[0]);
+  assert.equal(calls.load.length, 1);
+  assert.equal(calls.fetch.length, 3);
+});
+
+await check('An explicitly cancelled download can immediately be retried', async () => {
+  const started = deferred(), completed = deferred();
+  let wait = true;
+  const { api, calls } = await fresh({ fetch: async url => {
+    if (wait && url.endsWith('/weights.bin')) { started.resolve(); await completed.promise; }
+    return responseFor(url);
+  } });
+  const first = api.loadPlantModel(api.BUNDLED_MODEL_URL);
+  const cancelled = assert.rejects(first, { code: 'classifier/cancelled' });
+  await started.promise;
+  api.cancelPlantModelLoad(api.BUNDLED_MODEL_URL);
+  wait = false;
+  const second = api.loadPlantModel(api.BUNDLED_MODEL_URL);
+  await cancelled;
+  assert.equal((await second).source, 'bundled');
+  completed.resolve(); await tick();
+  assert.equal((await api.classifyPlant(canvas, api.BUNDLED_MODEL_URL)).topClass, labels[0]);
+  assert.equal(calls.load.length, 1);
+});
+
+await check('Cancelling the last caller stops network work and permits a later retry', async () => {
+  const started = deferred(), completed = deferred();
+  let wait = true;
+  const { api, calls } = await fresh({ fetch: async url => {
+    if (wait && url.endsWith('/weights.bin')) { started.resolve(); await completed.promise; }
+    return responseFor(url);
+  } });
+  const controller = new AbortController();
+  const first = api.loadPlantModel(api.BUNDLED_MODEL_URL, undefined, { signal: controller.signal });
+  const cancelled = assert.rejects(first, { code: 'classifier/cancelled' });
+  await started.promise; controller.abort(); await cancelled;
+  assert(calls.fetch[0].options.signal.aborted);
+  wait = false;
+  assert.equal((await api.loadPlantModel(api.BUNDLED_MODEL_URL)).source, 'bundled');
+  completed.resolve(); await tick();
+  assert.equal(calls.load.length, 1);
+});
+
 await check('Shard order and weight specs reach fromMemory intact without hidden network', async () => {
   const graph = { ...topology, weightsManifest: [
     { paths: ['part1.bin', 'part2.bin'], weights: [{ name: 'first', shape: [1], dtype: 'float32' }] },

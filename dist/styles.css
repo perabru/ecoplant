@@ -22,3 +22,14 @@ dialog{background:var(--card);border:1px solid var(--line);border-radius:19px;co
 
 .auth-quick-start{margin:0 0 25px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--sage)}.auth-quick-start p{font-size:11px;line-height:1.65;color:var(--muted);margin:10px 0 0;text-align:center}.auth-quick-start .btn{font-size:13px}
 .framing-actions{margin-top:10px;flex-wrap:wrap}.framing-actions .link{padding:10px 0}.framing-preview{display:block;max-width:100%;width:min(100%,384px);height:auto;aspect-ratio:1;margin:0 auto 20px;border-radius:14px;background:var(--line);cursor:grab;touch-action:none}.framing-preview:active{cursor:grabbing}.framing-control{display:grid;gap:9px;margin:15px 0;font-size:13px;color:var(--ink)}.framing-control span{display:flex;justify-content:space-between;gap:15px}.framing-control output{font-variant-numeric:tabular-nums;color:var(--muted)}.framing-control input{width:100%;accent-color:var(--green);height:24px}.framing-editor .form-actions{margin-top:22px;flex-wrap:wrap}.framing-editor .form-actions .btn{flex:1}.scan-crops{font-size:12px;line-height:1.8}.scan-photo>img{object-fit:contain}.framing-editor .dialog-copy{font-size:13px;line-height:1.7}
+
+/* Readable controls and touch targets without iOS input zoom. */
+.field,.checkbox,.symptom,.setting,.sidebar nav a{font-size:14px}
+.field input,.field select,.field textarea,.search input{font-size:16px;min-height:44px}
+.btn,.link,.scan-panel .btn{font-size:14px}
+.btn,.icon-btn,.photo-controls .link{min-height:44px}
+.notice,.scan-layout .notice,.privacy-note,.scan-details,.page-head p,.health-explainer p,.help-card p,.empty-state p,.auth-quick-start p{font-size:14px;line-height:1.7}
+.health-explainer small{font-size:13px}
+:where(button,a,input,select,textarea,summary):focus-visible{outline:3px solid var(--green);outline-offset:3px}
+.scan-layout>section,.form-layout>section{min-width:0}
+@media(max-width:760px){.content{padding-inline:16px}.status-pill{font-size:12px}.photo-controls{flex-wrap:wrap}.photo-controls>.btn{flex:1;min-width:130px}.mobile-nav a{font-size:12px}.plant-card h3,.record-info h3{font-size:16px}.plant-meta,.record-info p{font-size:12px}.field input,.field select,.field textarea,.search input{font-size:16px}}

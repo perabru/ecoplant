@@ -413,3 +413,7 @@ try {
 }
 
 console.log('Report checks passed: independent species and health feedback, registered/inferred species attribution, bundled TM and 38-class verdicts, grouped disease without a synthetic health score, neutral abstention, persistence/export, supplemental notes, safe stale records, legacy TM behavior, PDF/new-photo actions and escaping. Fixture scores only, not model recognition.');
+
+assert.match(reportHTML(bundledGrouped, plant), /Treinamento do projeto · uso comparativo/);
+assert.doesNotMatch(reportHTML(record, plant), /Treinamento do projeto · uso comparativo/);
+console.log('PASS bundled training limitation remains visible without relabeling custom models');

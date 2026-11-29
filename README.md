@@ -15,6 +15,16 @@ PWA em português para registrar plantas, fotografar folhas e acompanhar sua evo
 
 Na versão 1.1.0, a escolha do modo local é retomada ao recarregar e o endereço de análise é preservado. O carregamento da IA e do modelo próprio pode ser cancelado sem perder a foto. O aplicativo guarda uma cópia verificada dos arquivos públicos da IA quando o navegador permite; isso reduz novos downloads. A primeira preparação ainda requer internet, e a disponibilidade offline depende do cache e do armazenamento do navegador.
 
+## Estabilidade e uso no celular — versão 1.3.1
+
+Corrigidas as solicitações concorrentes da câmera e do Teachable Machine: trocar a câmera rapidamente não deixa streams antigos ativos, cancelar uma operação não cancela outro consumidor do modelo e tentar novamente não reutiliza um carregamento já cancelado. O acesso local abre mesmo se o navegador bloquear as preferências; o aplicativo continua informando quando não consegue persistir um registro.
+
+Salvamentos, callbacks de sincronização e decodificação de fotos conferem a conta e a operação de origem antes de alterar a tela. Uma resposta antiga não substitui o perfil, as plantas ou a foto de outra sessão. Campos de formulário têm texto maior e o relatório está mais legível no celular.
+
+O relatório do treinamento de dez classes agora destaca seu uso comparativo e os erros já observados com pontuação alta. Os pesos e critérios de classificação foram preservados; esta atualização corrige o aplicativo, não constitui um novo treinamento ou uma validação de acurácia. A análise completa permanece como opção inicial.
+
+Verificações e limites: [Validação da versão 1.3.1](notices/RELEASE_1_3_1.md).
+
 ## Correções de identificação e saúde — versão 1.3.0
 
 A análise inicial agora usa DINOv2/PlantVillage para identificar a cultura provável e avaliar a saúde da folha na mesma fotografia. O relatório mostra a identificação separada da saúde: uma incerteza sobre a doença não apaga uma cultura identificada com pontuação suficiente. A referência botânica fica visível; categorias amplas são apresentadas como grupos de espécies, sem inventar a espécie exata.

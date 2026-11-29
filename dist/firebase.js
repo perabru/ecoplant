@@ -162,7 +162,14 @@ async function completeProfile(user, created = false) {
   catch (error) { throw profilePending(user, error, created); }
 }
 
-export async function logout() { await requireFirebase(); await sdkAuth.signOut(auth); }
+export async function logout(expectedUID = auth?.currentUser?.uid) {
+  const user = auth?.currentUser;
+  await requireFirebase();
+  // A delayed logout must not sign out a different account opened meanwhile.
+  if (auth.currentUser !== user || user?.uid !== expectedUID) return false;
+  await sdkAuth.signOut(auth);
+  return true;
+}
 
 export async function recover(email) {
   await requireFirebase();
@@ -171,18 +178,19 @@ export async function recover(email) {
   return { message: 'Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha.' };
 }
 
-export async function updateUserProfile({ displayName, photoURL } = {}) {
+export async function updateUserProfile({ displayName, photoURL } = {}, expectedUID = auth?.currentUser?.uid) {
+  const user = auth?.currentUser;
   await requireFirebase();
   if (!online()) throw problem('app/offline');
-  if (!auth.currentUser) throw problem('app/auth-required');
+  if (!user || user.uid !== expectedUID || auth.currentUser !== user) throw problem('app/auth-required');
   const changes = {};
   if (displayName !== undefined) {
     changes.displayName = String(displayName).trim();
     if (!changes.displayName || changes.displayName.length > 120) throw problem('app/invalid-data');
   }
   if (photoURL !== undefined) changes.photoURL = photoURL;
-  await sdkAuth.updateProfile(auth.currentUser, changes);
-  return auth.currentUser;
+  await sdkAuth.updateProfile(user, changes);
+  return user;
 }
 
 function safeId(id) {
@@ -216,10 +224,13 @@ async function requirePrivateDatabase(uid) {
 async function write(uid, path, value, method = 'PUT', extraHeaders = {}) {
   await requireFirebase();
   if (!online()) throw problem('app/offline');
-  if (!auth.currentUser || auth.currentUser.uid !== uid) throw problem('app/auth-required');
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid) throw problem('app/auth-required');
   safeId(uid);
   await requirePrivateDatabase(uid);
-  const token = await auth.currentUser.getIdToken();
+  if (auth.currentUser !== user) throw problem('app/auth-required');
+  const token = await user.getIdToken();
+  if (auth.currentUser !== user) throw problem('app/auth-required');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
@@ -244,10 +255,13 @@ async function write(uid, path, value, method = 'PUT', extraHeaders = {}) {
 async function readOwnProfile(uid) {
   await requireFirebase();
   if (!online()) throw problem('app/offline');
-  if (!auth.currentUser || auth.currentUser.uid !== uid) throw problem('app/auth-required');
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid) throw problem('app/auth-required');
   safeId(uid);
   await requirePrivateDatabase(uid);
-  const token = await auth.currentUser.getIdToken();
+  if (auth.currentUser !== user) throw problem('app/auth-required');
+  const token = await user.getIdToken();
+  if (auth.currentUser !== user) throw problem('app/auth-required');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {

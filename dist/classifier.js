@@ -416,20 +416,32 @@ async function getEntry(baseURL, callback, signal) {
     throw failure('model-not-configured', 'O modelo EcoPlant ainda não foi adicionado ao aplicativo. Importe model.json, metadata.json e o arquivo de pesos .bin no Perfil, ou informe o link do seu modelo publicado no Teachable Machine.');
   }
   let entry = models.get(baseURL);
+  // A cancelled transfer can still be settling. A retry must not inherit its
+  // rejected promise, and its eventual cleanup must not delete the new entry.
+  if (entry && !entry.loaded && entry.controller.signal.aborted) {
+    if (models.get(baseURL) === entry) models.delete(baseURL);
+    entry = undefined;
+  }
   if (!entry && baseURL === IMPORTED_MODEL_URL) throw missingModelFiles();
   if (!entry) entry = createEntry(baseURL, callback);
   else if (entry.loaded) report(callback, 'Modelo pronto para identificar.', 'ready');
   else if (typeof callback === 'function') entry.listeners.add(callback);
-  const onAbort = () => { if (!entry.loaded) entry.controller.abort(cancellation()); };
-  signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) onAbort();
+  // Several screens can share one download. Cancelling one caller must release
+  // only that caller; stop the underlying transfer once nobody needs it.
+  const consumer = { callback };
+  entry.consumers ??= new Set();
+  entry.consumers.add(consumer);
   try {
-    const loaded = await entry.promise;
+    const loaded = signal ? await abortable(entry.promise, signal) : await entry.promise;
     if (signal?.aborted || loaded.retired) throw cancellation();
     return loaded;
+  } catch (error) {
+    if (signal?.aborted) throw cancellation();
+    throw error;
   } finally {
-    signal?.removeEventListener('abort', onAbort);
-    entry.listeners.delete(callback);
+    entry.consumers.delete(consumer);
+    if (![...entry.consumers].some(other => other.callback === callback)) entry.listeners.delete(callback);
+    if (!entry.loaded && entry.consumers.size === 0) entry.controller.abort(cancellation());
   }
 }
 

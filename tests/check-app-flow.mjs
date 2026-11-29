@@ -11,7 +11,7 @@ const scanSource=source.slice(source.indexOf('async function generateScanReport(
 function guestContext(hash, record=null){
  const values=new Map([['ecoplant-guest-id','local-existing'],['ecoplant-access-mode','local']]);
  const state={user:null,guest:false,profile:{},plants:[],analyses:[]};
- const context={state,location:{hash},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,String(v))},uuid:()=> 'new-id',unsubscribeData(){},modelLoadController:null,scanLoadController:null,clearImportedPlantModel(){},lastRenderedRoute:'',blankData:()=>({profile:{},plants:[],analyses:[]}),getCachedData:async uid=>({profile:{displayName:'Local'},plants:[{id:'local-plant'}],analyses:[]}),rememberAccessMode:mode=>values.set('ecoplant-access-mode',mode),restoreDraft:()=>{if(record)state.draft=record;},go(hash){context.location.hash=hash;},render(){},finishSplash(){},accessMode:()=>values.get('ecoplant-access-mode'),toast(){},errorMessage:e=>e.message,authResolved:false,console};
+ const context={state,guestSessionUID:'',location:{hash},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,String(v))},uuid:()=> 'new-id',unsubscribeData(){},modelLoadController:null,scanLoadController:null,clearImportedPlantModel(){},lastRenderedRoute:'',blankData:()=>({profile:{},plants:[],analyses:[]}),getCachedData:async uid=>({profile:{displayName:'Local'},plants:[{id:'local-plant'}],analyses:[]}),rememberAccessMode:mode=>values.set('ecoplant-access-mode',mode),restoreDraft:()=>{if(record)state.draft=record;},go(hash){context.location.hash=hash;},render(){},finishSplash(){},accessMode:()=>values.get('ecoplant-access-mode'),toast(){},errorMessage:e=>e.message,authResolved:false,console};
  vm.createContext(context);vm.runInContext(guestSource+'\n'+activateSource,context);return context;
 }
 for(const hash of ['#scan','#scan?plant=local-plant','#plant/local-plant','#history','#profile?model=files']){
@@ -45,7 +45,7 @@ const clickSource=source.slice(source.indexOf("document.addEventListener('click'
 const bundledURL='https://example.test/ecoplant/my_model/';
 const bundledLabels=['Antracnose','Desconhecidas','Ferrugem','Fumagina','Míldio','Oídio','Plantas_Saudaveis','Podridão_radicular','Vitiligo','Planta de plastico'];
 function modelContext(initial={}){
- const c={state:{profile:{},model:null,scanMethod:'',scanModelURL:null,scanPhoto:'data:image/jpeg;base64,AA==',...initial},
+ const c={photoRequest:0,state:{profile:{},model:null,scanMethod:'',scanModelURL:null,scanPhoto:'data:image/jpeg;base64,AA==',...initial},
   MODEL_CONFIG:{bundledModelAvailable:true,bundledHealthyClass:'Plantas_Saudaveis',bundledNeutralClasses:['Desconhecidas','Planta de plastico'],bundledLabels},
   BUNDLED_MODEL_URL:'./my_model/',IMPORTED_MODEL_URL:'local:ecoplant-model',
   validateModelURL:url=>url==='./my_model/'?bundledURL:url,photoSafe:v=>v,findPlant:()=>null,SYMPTOMS:[],scanFailure:m=>new Error(m),uuid:()=> 'analysis-1',
