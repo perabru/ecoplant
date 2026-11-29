@@ -1,5 +1,5 @@
 /* Public app shell and pinned SDKs only. User records stay in the UID-scoped DB. */
-const VERSION = 'v18-integrated-tm';
+const VERSION = 'v19-model-recovery';
 const PREFIX = 'ecoplant-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 const SDK_CACHE = `${PREFIX}sdk-${VERSION}`;

@@ -6,8 +6,8 @@ import vm from 'node:vm';
 // They do not assert that a third-party CDN or a browser is currently online.
 const source = fs.readFileSync(new URL('../dist/sw.js', import.meta.url), 'utf8');
 const base = 'https://perabru.github.io/ecoplant/';
-const shellName = 'ecoplant-shell-v18-integrated-tm';
-const sdkName = 'ecoplant-sdk-v18-integrated-tm';
+const shellName = 'ecoplant-shell-v19-model-recovery';
+const sdkName = 'ecoplant-sdk-v19-model-recovery';
 const aiName = 'ecoplant-ai-verified-v1';
 const tmName = 'ecoplant-tm-verified-v1';
 const localRuntimes = [base + 'vendor/tf-4.22.0.min.js', base + 'vendor/teachablemachine-image-0.8.5.min.js'];

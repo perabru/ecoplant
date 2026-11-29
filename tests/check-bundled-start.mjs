@@ -5,6 +5,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../dist/app.js', import.meta.url), 'utf8');
 const methodSource = source.slice(source.indexOf('function selectedScanMethod('), source.indexOf('function scanModelURL('));
 const warmupSource = source.slice(source.indexOf('function scanSubmitLabel('), source.indexOf('function draftKey('));
+const modelInfo = { labels: Array.from({ length: 10 }, (_, i) => `Class ${i}`) };
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -21,6 +22,7 @@ function context() {
     AbortController, route: 'scan', routePath: () => c.route, pendingForms: new Set(), icon: () => '',
     $: selector => nodes.get(selector) || null,
     document: { querySelector: () => retry },
+    render() { c.syncScanForm(); },
     loadPlantModel(url, progress, options) {
       const request = { ...deferred(), url, progress, signal: options.signal };
       requests.push(request); return request.promise;
@@ -29,8 +31,59 @@ function context() {
   vm.createContext(c); vm.runInContext(methodSource + '\n' + warmupSource, c);
   return { c, requests, label, retry, button, form, nodes };
 }
-const modelInfo = { labels: Array.from({ length: 10 }, (_, i) => `Class ${i}`) };
 
+// The real classifier's useful explanation must not be replaced by a generic
+// connection error, while unexpected internal errors keep a bounded fallback.
+{
+  const { c, requests, label } = context();
+  const expected = 'Os arquivos do modelo EcoPlant não correspondem a esta versão. Atualize o aplicativo e tente novamente.';
+  const pending = c.prepareBundledModel();
+  requests[0].reject(Object.assign(new Error(expected), { code: 'classifier/model-integrity' }));
+  await pending; assert.equal(label.textContent, expected);
+  c.render(); c.render(); assert.equal(requests.length, 1, 'Rendering the actionable error must not loop downloads.');
+}
+
+// A failed first preparation can recover automatically when the user revisits
+// analysis, instead of carrying the prior error forever in the same tab.
+{
+  const { c, requests, label } = context();
+  const first = c.prepareBundledModel(); requests[0].reject(new Error('Transient failure')); await first;
+  c.route = 'history'; c.stopBundledPreparation(); await c.prepareBundledModel();
+  assert.equal(c.bundledWarmupStatus, 'idle'); assert.equal(requests.length, 1);
+  c.route = 'scan'; const second = c.prepareBundledModel();
+  assert.equal(requests.length, 2); requests[1].resolve(modelInfo); await second;
+  assert.equal(c.bundledWarmupStatus, 'ready'); assert.match(label.textContent, /10 classes/);
+}
+
+// Reconnection retries once; the subsequent render must share that request.
+// A further failed attempt still waits for a new event or intentional retry.
+{
+  const { c, requests } = context();
+  const first = c.prepareBundledModel();
+  requests[0].reject(Object.assign(new Error('Conecte-se à internet uma vez para preparar o modelo EcoPlant neste aparelho.'), { code: 'classifier/model-offline' }));
+  await first;
+  c.handleConnectivityChange(false); assert.equal(requests.length, 1);
+  c.handleConnectivityChange(true); assert.equal(requests.length, 2);
+  c.render(); c.handleConnectivityChange(true); assert.equal(requests.length, 2);
+  requests[1].reject(new Error('Still unavailable')); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(c.bundledWarmupStatus, 'error');
+  c.render(); c.render(); assert.equal(requests.length, 2);
+  c.handleConnectivityChange(false); c.handleConnectivityChange(true); assert.equal(requests.length, 3);
+  requests[2].resolve(modelInfo); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(c.bundledWarmupStatus, 'ready');
+}
+
+// Coming online never replaces an explicitly chosen model or starts analysis
+// for an unauthenticated/absent screen.
+for (const alternative of ['plant-ai', 'teachable-machine', 'guided', 'signed-out', 'different-page']) {
+  const { c, requests, form } = context();
+  const first = c.prepareBundledModel(); requests[0].reject(new Error('Previous failure')); await first;
+  if (alternative === 'signed-out') c.state.user = null;
+  else if (alternative === 'different-page') c.route = 'history';
+  else { c.state.scanMethod = alternative; form.elements.method.value = alternative; }
+  c.handleConnectivityChange(true); assert.equal(requests.length, 1, alternative);
+  if (!['signed-out', 'different-page'].includes(alternative)) assert.equal(c.selectedScanMethod(), alternative);
+}
 for (const unavailable of ['signed-out', 'different-page', 'different-method', 'no-bundle']) {
   const { c, requests } = context();
   if (unavailable === 'signed-out') c.state.user = null;
@@ -116,4 +169,4 @@ for (const change of ['navigation', 'account']) {
   requests[0].reject(new Error('Cancelled fetch')); await pending;
   c.updateBundledStatus(); assert.equal(c.bundledWarmupStatus, 'idle');
 }
-console.log('PASS automatic bundled preparation, one load, retry, cancellation, navigation and account isolation');
+console.log('PASS bundled preparation, actionable errors, bounded reconnect/return retries, cancellation and session isolation');

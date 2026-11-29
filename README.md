@@ -5,6 +5,10 @@
 
 PWA em português para celular e computador. Na **versão 1.4.0**, o modelo Teachable Machine do projeto Plantas IoT está integrado e é a opção inicial. Não é necessário importar arquivos, informar um link ou cadastrar uma chave de API para utilizá-lo.
 
+## Correção 1.4.1
+
+A preparação do modelo tenta novamente ao reconectar ou voltar à análise depois de uma falha. A tela preserva a mensagem específica do carregador, sem substituí-la por um aviso genérico. [Detalhes e limites](notices/RELEASE_1_4_1.md).
+
 ## Começar a usar
 
 1. Abra [Analisar planta](https://perabru.github.io/ecoplant/#scan).
